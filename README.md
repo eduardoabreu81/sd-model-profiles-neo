@@ -22,6 +22,22 @@ Keep **several setups for the same UI Preset** - Qwen-Image 2.1 *Base* and *Turb
 
 ---
 
+## 🆕 What's New
+
+### v0.1.0 - First Release
+
+Several setups per UI Preset in Forge Neo - Base and Turbo, SDXL and Pony, a fast draft and a final pass - switched in one click.
+
+- **One dropdown** under the model row with the profiles of the preset on screen
+- **Where a profile applies**: this checkpoint, this preset, or every preset
+- **★ Default per preset**: leaving a preset puts its starred profile back
+- **Prompt tokens / LoRA**: a profile can add words to the prompt, and switching away removes exactly what it added
+- **History and backups**: previous versions of presets and profiles, and a daily copy of `config.json` (14 days)
+- **Export / Import**, a "modified" mark, and the profile name in the generation parameters
+- **Suggestions** from Forge's factory values and from any `model_profiles.json` shipped by an extension
+
+---
+
 ## ✨ Features
 
 - **One dropdown** on its own row under the model row, listing the profiles of the preset on screen: the ones of the checkpoint in use first, then the preset's, the ones for every preset, the preset's other checkpoints, and the suggestions
