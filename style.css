@@ -162,3 +162,12 @@
     opacity: 0.6;
     cursor: default;
 }
+
+/* the save panel's and the conversion offer's explanation (Forge Neo with the preset registry) */
+.model-profiles-panel .note {
+    margin: 0;
+    padding: 0 2px;
+    color: var(--body-text-color-subdued);
+    font-size: 0.85em;
+    line-height: 1.4;
+}
