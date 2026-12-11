@@ -15,10 +15,15 @@
 
 </div>
 
-Keep **several setups for the same UI Preset** - Qwen-Image 2.1 *Base* and *Turbo*, SDXL and Pony, a fast draft and a final pass - and switch between them in one click. A profile holds what Forge's preset holds: **checkpoint, VAE / Text Encoder, Diffusion in Low Bits, sampler, schedule type, steps, CFG, Shift / Distilled CFG, Hires. steps and CFG**, for txt2img and img2img. The image size stays yours: switching profiles never changes it.
+Keep **several setups for the same model** - Qwen-Image 2.1 *Base* and *Turbo*, SDXL and Pony, a fast draft and a final pass - and switch between them in one click.
+
+- **Forge Neo with the new presets** (JSON presets, several per model, Settings > System > Preset Editor): Forge's own **UI Presets** are the setups. Model Profiles adds what the Preset Editor does not do: **save the screen as a new preset** of any model (the ones extensions add included) and see it in the UI Preset list at once, **checkpoint follows preset**, **prompt tokens / LoRA per preset**, the **suggestions** model extensions ship, history, backups, export / import, and a one-time conversion of your old profiles
+- **Earlier Forge Neo** (per-preset settings in Settings > presets): **profiles**, several per UI Preset. A profile holds what Forge's preset holds: **checkpoint, VAE / Text Encoder, Diffusion in Low Bits, sampler, schedule type, steps, CFG, Shift / Distilled CFG, Hires. steps and CFG**, for txt2img and img2img
+
+The extension finds out which Forge it runs on by itself. Either way the image size stays yours: switching never changes it.
 
 > [!Important]
-> Model Profiles builds on Forge Neo's own **UI Preset** settings (Settings > presets) and selects model files through Forge's own functions. Nothing of Forge Neo is changed, and generation is never touched.
+> Model Profiles builds on Forge Neo's own **UI Presets** and selects model files through Forge's own functions. Nothing of Forge Neo is changed, and generation is never touched. On the new presets, the presets it saves are written to `presets/user.json` exactly as Forge's Preset Editor writes them, so the Preset Editor can change them too.
 
 ---
 
@@ -39,6 +44,23 @@ Several setups per UI Preset in Forge Neo - Base and Turbo, SDXL and Pony, a fas
 ---
 
 ## ✨ Features
+
+### On Forge Neo with the new presets
+
+- **💾 Save as preset**, right after the UI Preset dropdown - the sampler, schedule type, steps, CFG, Shift / Distilled CFG and Hires. steps, CFG and Shift of txt2img and img2img, with the checkpoint, VAE / Text Encoder and Low Bits in use, become a **new preset of the model on screen** (*Moss-Image Turbo* next to *Moss-Image*). It works for any model, the ones extensions add included, which the Preset Editor's "New" cannot do. The UI Preset list shows it right away and switches to it: no Reload UI
+  - the image size, batch size and the Hires. sampler stay the preset's
+  - the preset you started from keeps the models it had when you selected it (Forge saves every checkpoint you choose into the preset on screen)
+- **⋯ > Update "preset" from the screen** - writes the screen into the preset on screen, where the Preset Editor would (`overrides.json` for Forge's own presets, `user.json` for the others); the previous version goes to History
+- **Checkpoint follows preset** - choosing a checkpoint in Forge's list switches to the preset that has it saved, when exactly one other preset does (choose *moss_turbo* on *Moss-Image* and you are on *Moss-Image Turbo*); the preset you left keeps its own checkpoint
+- **Prompt tokens / LoRA per preset** - a preset can add words to the prompt and the negative prompt, such as the LoRA a *Turbo* needs; switching to another preset removes exactly what it added, and a tag you edited (another weight) is left alone
+- **Suggestions** - the `model_profiles.json` files model extensions ship are listed in **⋯** for their model, each with **Add**: it becomes a preset named after the model's preset and the suggestion (*Moss-Image Turbo 8 steps*), with the models on screen and the suggestion's prompt tokens
+- **History** - before the extension writes over a preset, the previous version is recorded; restore any of the last entries from **⋯ > History**
+- **Backups** - a daily copy of `presets/user.json`, `presets/overrides.json` and Forge's `config.json` before the extension writes to them, plus the previous version of each preset file, in `model_profiles_backups/` (14 days)
+- **Export / Import** - your presets of a model (the ones in `user.json`) with their models and prompt tokens, as a file; Import also takes a suggestion file or an export of the earlier version
+- **Your old profiles** - on the first start, Model Profiles offers to turn the profiles of `model_profiles.json` into presets (*Moss-Image Turbo*), with their models and prompt tokens. Nothing is converted unless you say so, `model_profiles.json` is left as it is, and **⋯ > Convert old profiles** stays available until you do. Profiles for every preset are left out: presets belong to one model
+- **Generation parameters** - `Preset: Moss-Image Turbo`, the UI Preset in use (not written when the generation used another checkpoint than the preset's)
+
+### On earlier Forge Neo
 
 - **One dropdown** on its own row under the model row, listing the profiles of the preset on screen: the ones of the checkpoint in use first, then the preset's, the ones for every preset, the preset's other checkpoints, and the suggestions
 - **💾 Save** updates the profile you are using; otherwise it asks for a name and **where the profile applies**:
@@ -65,6 +87,19 @@ Several setups per UI Preset in Forge Neo - Base and Turbo, SDXL and Pony, a fas
 
 ## 🛠️ How to Use
 
+### On Forge Neo with the new presets
+
+1. Pick a **UI Preset** as usual (*Moss-Image*)
+2. Set the checkpoint, sampler, steps and the rest the way you want the variant
+3. Click **💾** next to the UI Preset dropdown, name it (*Moss-Image Turbo*) and **Save**: the UI Preset list now has it and it is selected
+4. Switch between *Moss-Image* and *Moss-Image Turbo* with Forge's UI Preset dropdown - or just choose the turbo checkpoint in Forge's list
+5. If the Turbo needs a LoRA, select it and use **⋯ > Prompt tokens / LoRA** (`<lora:name:1>`)
+6. Changed your mind about the steps? Set them and use **⋯ > Update "Moss-Image Turbo" from the screen**
+
+The presets are Forge's own: rename or delete them in **Settings > System > Preset Editor** (its list has a 🔄 button to pick up new ones; the UI Preset dropdown needs a Reload UI after the Preset Editor's changes). The extension keeps the prompt tokens in `model_profiles_presets.json` and the history in `model_profiles_presets_history.json`, in Forge's data folder (next to `styles.csv`); prompt tokens follow a preset by name, so renaming it in the Preset Editor leaves them behind.
+
+### On earlier Forge Neo
+
 1. Pick a **UI Preset** as usual
 2. Set the checkpoint, sampler, steps and the rest the way this model wants them
 3. Click **💾**, name the profile (*Turbo 8 steps*) and choose where it applies: this checkpoint, this preset or every preset
@@ -78,7 +113,14 @@ Profiles are kept in `model_profiles.json` in Forge's data folder (next to `styl
 
 ### Settings
 
-**Settings > presets > Model Profiles**
+On Forge Neo with the new presets: **Settings > System > Model Profiles** (next to the Preset Editor)
+
+| Option | Default |
+| --- | --- |
+| Choosing a checkpoint in the list switches to the UI Preset that has it saved | on |
+| Write the UI Preset to the generation parameters ("Preset: ...") | on |
+
+On earlier Forge Neo: **Settings > presets > Model Profiles**
 
 | Option | Default |
 | --- | --- |
@@ -102,13 +144,15 @@ Any extension can suggest settings for its model: put a `model_profiles.json` in
 }
 ```
 
-- `preset` is the UI Preset name (`xl`, `flux`, `qwen21`, or one an extension adds), or `*` for every preset
+- `preset` is the model's preset key, its arch (`xl`, `flux`, `qwen21`, or one an extension adds), or `*` for every preset (earlier Forge Neo only)
 - top-level settings apply to txt2img and img2img; `txt2img` / `img2img` objects override them
 - settings: `sampler`, `scheduler`, `steps`, `cfg`, `shift` (or `distilled_cfg`), and for txt2img `hr_steps`, `hr_cfg`, `hr_shift`; `width` and `height` too, for a model that needs a size of its own (profiles saved from the screen leave the size out)
 - model files: `checkpoint`, `modules` (list of file names), `dtype`
 - prompt tokens: `prompt` and `negative_prompt` (text with commas, or a list), such as a LoRA tag
 - anything left out keeps its current value, so a suggestion can change only the sampler and steps
 - a sampler, schedule or file that is not installed is skipped with a warning; the rest is applied
+
+On Forge Neo with the new presets, each suggestion is offered in **⋯** as **Add "*model preset* *name*"** (*Moss-Image Turbo 8 steps*): the new preset starts from the model's preset as it is now, takes the suggestion's settings (Hires. fix follows txt2img unless `hr_steps`, `hr_cfg` or `hr_shift` are given) and the models on screen, unless the suggestion names its own.
 
 ## 🙏 Credits
 
