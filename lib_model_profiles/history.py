@@ -29,14 +29,17 @@ logger = logging.getLogger("model_profiles")
 PRESET, PROFILE = "preset", "profile"
 
 
-def write_json(path: str, data):
+def write_json(path: str, data, compact: bool = False):
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".model_profiles.", suffix=".json", dir=folder)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-            f.write("\n")
+            if compact:
+                json.dump(data, f)  # as Forge's Preset Editor writes its files
+            else:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+                f.write("\n")
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -112,6 +115,58 @@ class History:
             del items[HISTORY_LIMIT:]
             try:
                 self.save()
+            except OSError as exc:
+                logger.warning("Model Profiles: could not save the history: %s", exc)
+            return entry
+
+    def entries(self, arch: str) -> list[dict]:
+        return list(self.data.get(arch, []))
+
+    def get(self, arch: str, entry_id: str) -> dict | None:
+        return next((e for e in self.data.get(arch, []) if e["id"] == entry_id), None)
+
+
+class PresetHistory:
+    """On a Forge Neo with the preset registry: the previous version of each preset the extension writes over, by arch
+    (`model_profiles_presets_history.json`). An entry keeps the preset as it was in its file, the file ("user" or
+    "overrides") and its model files, so restoring writes it back where it came from."""
+
+    def __init__(self, path: str):
+        self.path = path
+        self.lock = threading.RLock()
+        self.data: dict[str, list] = {}
+        self.load()
+
+    def load(self):
+        with self.lock:
+            self.data = {}
+            if not os.path.isfile(self.path):
+                return
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    raw = json.load(f)
+            except (OSError, json.JSONDecodeError) as exc:
+                logger.warning("Model Profiles: history not readable (%s); starting a new one", exc)
+                return
+            for arch, items in (raw.get("presets") or {}).items() if isinstance(raw, dict) else []:
+                kept = []
+                for item in items if isinstance(items, list) else []:
+                    if (isinstance(item, dict) and isinstance(item.get("preset"), dict)
+                            and item.get("file") in ("user", "overrides") and isinstance(item.get("id"), str)):
+                        kept.append(item)
+                self.data[str(arch)] = kept
+
+    def record(self, arch: str, name: str, preset: dict, file: str, models: dict | None, reason: str) -> dict:
+        with self.lock:
+            items = self.data.setdefault(arch, [])
+            if items and items[0]["preset"] == preset and items[0]["models"] == models:
+                return items[0]  # the same version twice in a row is one entry
+            entry = {"id": uuid.uuid4().hex[:8], "at": datetime.datetime.now().isoformat(timespec="seconds"),
+                     "name": name, "reason": reason, "file": file, "preset": preset, "models": models}
+            items.insert(0, entry)
+            del items[HISTORY_LIMIT:]
+            try:
+                write_json(self.path, {"version": 1, "presets": self.data})
             except OSError as exc:
                 logger.warning("Model Profiles: could not save the history: %s", exc)
             return entry

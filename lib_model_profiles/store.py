@@ -49,6 +49,49 @@ def clean_name(name) -> str:
     return name[:NAME_LIMIT]
 
 
+def validate(raw) -> dict:
+    """The profiles file's content, with what cannot be used left out."""
+    data = _empty()
+    if not isinstance(raw, dict):
+        return data
+    for arch, items in (raw.get("profiles") or {}).items():
+        if not isinstance(items, list):
+            continue
+        kept = []
+        for item in items:
+            try:
+                values = normalize(item["values"], source=f"{arch}/{item.get('name')}")
+                scope = item.get("scope")
+                if str(arch) == GLOBAL_KEY:
+                    scope = GLOBAL
+                elif scope not in (CHECKPOINT, PRESET):
+                    # 0.1 files: a profile linked to its checkpoint is a checkpoint profile
+                    has_ckpt = bool((values.get("model") or {}).get("checkpoint"))
+                    scope = CHECKPOINT if item.get("link") and has_ckpt else PRESET
+                kept.append({"id": str(item["id"]), "name": clean_name(item["name"]), "scope": scope,
+                             "values": values})
+            except (KeyError, TypeError, ProfileError) as exc:
+                logger.warning("Model Profiles: skipped a saved profile of %s: %s", arch, exc)
+        data["profiles"][str(arch)] = kept
+    for key in ("defaults", "active"):
+        value = raw.get(key)
+        if isinstance(value, dict):
+            data[key] = {str(k): str(v) for k, v in value.items() if isinstance(v, str)}
+    snapshots = raw.get("snapshots")
+    if isinstance(snapshots, list):
+        data["snapshots"] = sorted({str(s) for s in snapshots})
+    return data
+
+
+def read_only(path: str) -> dict | None:
+    """The profiles file without changing anything (no .broken copy): None when it is missing or unreadable."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return validate(json.load(f))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 class Store:
     def __init__(self, path: str, backup_dir: str | None = None):
         self.path = path
@@ -79,36 +122,7 @@ class Store:
             self.data = self._validate(raw)
 
     def _validate(self, raw) -> dict:
-        data = _empty()
-        if not isinstance(raw, dict):
-            return data
-        for arch, items in (raw.get("profiles") or {}).items():
-            if not isinstance(items, list):
-                continue
-            kept = []
-            for item in items:
-                try:
-                    values = normalize(item["values"], source=f"{arch}/{item.get('name')}")
-                    scope = item.get("scope")
-                    if str(arch) == GLOBAL_KEY:
-                        scope = GLOBAL
-                    elif scope not in (CHECKPOINT, PRESET):
-                        # 0.1 files: a profile linked to its checkpoint is a checkpoint profile
-                        has_ckpt = bool((values.get("model") or {}).get("checkpoint"))
-                        scope = CHECKPOINT if item.get("link") and has_ckpt else PRESET
-                    kept.append({"id": str(item["id"]), "name": clean_name(item["name"]), "scope": scope,
-                                 "values": values})
-                except (KeyError, TypeError, ProfileError) as exc:
-                    logger.warning("Model Profiles: skipped a saved profile of %s: %s", arch, exc)
-            data["profiles"][str(arch)] = kept
-        for key in ("defaults", "active"):
-            value = raw.get(key)
-            if isinstance(value, dict):
-                data[key] = {str(k): str(v) for k, v in value.items() if isinstance(v, str)}
-        snapshots = raw.get("snapshots")
-        if isinstance(snapshots, list):
-            data["snapshots"] = sorted({str(s) for s in snapshots})
-        return data
+        return validate(raw)
 
     def save(self):
         with self.lock:
