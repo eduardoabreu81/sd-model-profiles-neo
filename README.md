@@ -8,7 +8,7 @@
 
 [![Forge Neo](https://img.shields.io/badge/Forge-Neo-blue)](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)
 [![Gradio](https://img.shields.io/badge/Gradio-4.40.0-orange)](https://gradio.app/)
-[![Version](https://img.shields.io/badge/Version-0.1.0-brightgreen)](https://github.com/eduardoabreu81/sd-model-profiles-neo)
+[![Version](https://img.shields.io/badge/Version-0.2.0-brightgreen)](https://github.com/eduardoabreu81/sd-model-profiles-neo)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-green.svg)](LICENSE)
 
 > **Extension for [Stable Diffusion WebUI Forge - Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo)**
@@ -28,6 +28,17 @@ The extension finds out which Forge it runs on by itself. Either way the image s
 ---
 
 ## 🆕 What's New
+
+### v0.2.0 - Native Presets on the New Forge Neo
+
+On a Forge Neo with the [presets update](https://github.com/Haoming02/sd-webui-forge-classic/pull/1680), presets of your own are native: several presets per model (a normal and a turbo one, for example), each with its own checkpoint, VAE / Text Encoder and Low Bits. Model Profiles now works on top of them; an older Forge Neo keeps the profiles exactly as before.
+- **💾 Save as preset** - next to **UI Preset**: the sampler, schedule, steps, CFG, Shift and Hires. fix values on screen, with the checkpoint and files in use, become a new preset of the model on screen and are selected at once, with no Reload UI. Works for every model, the ones added by extensions too, which Forge's **Preset Editor** cannot create
+- **⋯ menu** - update the selected preset from the screen, prompt tokens / LoRA per preset (added when you choose it, removed when you leave it), the presets suggested by your model extensions (**Add** turns one into a preset), history of the presets the extension changed, and export / import of your presets
+- **Checkpoint follows preset** - choosing a checkpoint that one of your presets uses switches to that preset
+- **Your old profiles** - on the first start, Model Profiles offers to turn them into presets; the old file is kept as it was
+- **Backups** - a daily copy of your preset files and `config.json` before the extension writes them
+- **Generation parameters** - `Preset: <name>` records which of your presets made the picture
+- **Settings** - in **Settings > System > Model Profiles**, next to Forge's Preset Editor
 
 ### v0.1.0 - First Release
 
