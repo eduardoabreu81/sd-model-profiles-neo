@@ -159,7 +159,7 @@ On Forge Neo with the new presets, each suggestion is offered in **⋯** as **Ad
 
 - [Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) by Haoming02, whose per-preset settings this builds on
 - The idea came from [Haoming02/sd-webui-forge-classic#1636](https://github.com/Haoming02/sd-webui-forge-classic/issues/1636)
-- [sd-aspect-ratio-plus](https://github.com/anxety-solo/sd-aspect-ratio-plus) for the "one click, no clutter" spirit
+- sd-aspect-ratio-plus by anxety-solo (no longer on GitHub) for the "one click, no clutter" spirit
 
 ---
 
