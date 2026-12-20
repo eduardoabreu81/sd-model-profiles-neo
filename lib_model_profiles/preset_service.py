@@ -6,7 +6,9 @@ with its model files. The extension adds what Forge's Preset Editor does not do:
 - Save as preset: the values on screen and the models in use become a new native preset of the arch on screen (any
   arch, the ones extensions add included), written to presets/user.json as the Preset Editor writes it, and Forge's
   UI Preset list is refreshed at once, without a Reload UI. "Update" writes the screen into the preset on screen.
-- Checkpoint follows preset: choosing a checkpoint that exactly one other preset has saved switches to that preset.
+- Checkpoints that open a preset: each preset has a list of checkpoints and whole folders (Save as preset and Update
+  add the checkpoint in use); choosing one of them in Forge's list switches to that preset. What Forge saves by itself
+  when a checkpoint is chosen does not count.
 - Prompt tokens / LoRA per preset: added when the preset is selected, removed exactly when leaving it.
 - Suggestions: the model_profiles.json files extensions ship can be added as presets.
 - History and backups of the preset files and of config.json before the extension writes them, export / import, and
@@ -38,6 +40,7 @@ NAME_LIMIT = 80
 HISTORY_SHOWN = 15
 DISTILLED_ARCHS = ("flux",)  # the third slider is Distilled CFG here, Shift everywhere else (main_entry._parse_cfg2)
 FILE_PREFIX = {USER: "presets-user", OVERRIDES: "presets-overrides"}
+OPENS_PARTS = ("files", "folders")  # the checkpoints that open a preset: single files, and whole folders
 
 # canonical field -> Sampling field (the third slider is filled in per arch)
 _TAB_MAP = {"sampler": "sampler", "scheduler": "scheduler", "steps": "step", "cfg": "cfg", "width": "width",
@@ -149,15 +152,43 @@ def _unique(name: str, taken: set[str]) -> str:
 # endregion
 
 
+def clean_key(key) -> str:
+    """A checkpoint or folder as the extension stores it: relative to the models folder, with forward slashes."""
+    return str(key).replace("\\", "/").strip("/")
+
+
+def folder_of(key: str) -> str:
+    return key.rsplit("/", 1)[0] if "/" in key else ""
+
+
+def in_folder(key: str, folder: str) -> bool:
+    """Whether the checkpoint `key` is in `folder` or one of its subfolders."""
+    where = folder_of(key)
+    return bool(folder) and (where == folder or where.startswith(folder + "/"))
+
+
+def clean_opens(value) -> dict:
+    """{"files": [...], "folders": [...]} with clean, unique keys; parts left empty are dropped."""
+    value = value if isinstance(value, dict) else {}
+    out = {}
+    for part in OPENS_PARTS:
+        items = value.get(part)
+        keys = [clean_key(k) for k in items if isinstance(k, str) and clean_key(k)] if isinstance(items, list) else []
+        if keys:
+            out[part] = list(dict.fromkeys(keys))
+    return out
+
+
 class PresetState:
-    """The extension's own file on this Forge (`model_profiles_presets.json`): the prompt tokens of each preset, by
-    name, and the answer to the offer to convert the old profiles. Forge's preset files cannot hold them: a key Forge
-    does not know makes it skip the preset."""
+    """The extension's own file on this Forge (`model_profiles_presets.json`): the prompt tokens of each preset and the
+    checkpoints that open it, by name, and the answer to the offer to convert the old profiles. Forge's preset files
+    cannot hold them: a key Forge does not know makes it skip the preset."""
 
     def __init__(self, path: str):
         self.path = path
         self.lock = threading.RLock()
-        self.data = {"version": 1, "tokens": {}, "migration": None}
+        # "checkpoints" stays None until the first start of this version fills it in (PresetService._opens_table)
+        self.data = {"version": 2, "tokens": {}, "checkpoints": None, "migration": None}
         if os.path.isfile(path):
             try:
                 with open(path, encoding="utf-8") as f:
@@ -170,6 +201,8 @@ class PresetState:
                         continue
                     if parsed:
                         self.data["tokens"][str(name)] = parsed
+                if isinstance(raw.get("checkpoints"), dict):
+                    self.data["checkpoints"] = {str(n): o for n, v in raw["checkpoints"].items() if (o := clean_opens(v))}
                 if raw.get("migration") in ("done", "declined"):
                     self.data["migration"] = raw["migration"]
             except (OSError, json.JSONDecodeError, AttributeError) as exc:
@@ -189,6 +222,16 @@ class PresetState:
                 self.data["tokens"][name] = tokens
             else:
                 self.data["tokens"].pop(name, None)
+            self.save()
+
+    def opens_table(self) -> dict | None:
+        """{preset name: {"files", "folders"}} (a copy), or None before it was ever filled in."""
+        table = self.data["checkpoints"]
+        return None if table is None else copy.deepcopy(table)
+
+    def set_opens_table(self, table: dict):
+        with self.lock:
+            self.data["checkpoints"] = {name: o for name, value in table.items() if (o := clean_opens(value))}
             self.save()
 
     @property
@@ -399,9 +442,10 @@ class PresetService:
         self._restore_entered(current)
         self.entered[name] = dict(models)
         self.state.set_tokens(name, self.state.tokens(current))
+        note = self._pin(name, models.get("checkpoint"))
         self.native.save_options()
         arch_name = (defaults.get(base["arch"]) or {}).get("name", base["arch"])
-        return self._finish(name, f"Saved \"{name}\" as a new {arch_name} preset.")
+        return self._finish(name, f"Saved \"{name}\" as a new {arch_name} preset.{note}")
 
     def _is_builtin_default(self, defaults: dict, preset: dict) -> bool:
         arch = preset["arch"]
@@ -434,8 +478,9 @@ class PresetService:
         models = self._screen_models(screen)
         self._set_models(current, models)
         self.entered[current] = dict(models)
+        note = self._pin(current, models.get("checkpoint"))
         self.native.save_options()
-        return self._finish(current, f"Updated \"{current}\" with the values on screen.")
+        return self._finish(current, f"Updated \"{current}\" with the values on screen.{note}")
 
     @staticmethod
     def swap_prompts(prompts: dict | None, old: dict, new: dict) -> dict | None:
@@ -480,13 +525,15 @@ class PresetService:
         self._set_models(name, models)
         self._restore_entered(current)
         self.state.set_tokens(name, values.get("tokens"))
+        note = self._pin(name, models.get("checkpoint"))
         self.native.save_options()
-        return self._finish(name, f"Added \"{name}\" ({suggestion['source']}).", warnings + model_warnings)
+        return self._finish(name, f"Added \"{name}\" ({suggestion['source']}).{note}", warnings + model_warnings)
 
     def export(self, current: str) -> dict:
         """The user's presets of the arch on screen (the ones in user.json) with their models and prompt tokens."""
         arch = self.arch_of(current)
         models = self.native.preset_models()
+        table = self._opens_table()
         out = []
         for preset in self._read_user():
             if preset.get("arch") != arch:
@@ -500,6 +547,8 @@ class PresetService:
             tokens = self.state.tokens(preset.get("name"))
             if tokens:
                 entry["tokens"] = tokens
+            if table.get(preset.get("name")):
+                entry["opens"] = table[preset.get("name")]
             out.append(entry)
         if not out:
             raise ProfileError("There are no presets of yours for this model to export.")
@@ -517,7 +566,7 @@ class PresetService:
         user = self._read_user()
         taken = self._taken(everything, user)
         stored = self.native.preset_models()
-        added, models, tokens, warnings, skipped = [], {}, {}, [], 0
+        added, models, tokens, opens, warnings, skipped = [], {}, {}, {}, [], 0
         if isinstance(raw, dict) and isinstance(raw.get("presets"), list):
             for entry in raw["presets"]:
                 source = entry.get("preset") if isinstance(entry, dict) else None
@@ -538,6 +587,7 @@ class PresetService:
                 taken.add(name.casefold())
                 added.append(preset)
                 models[name], tokens[name] = m, parsed
+                opens[name] = clean_opens(entry.get("opens"))
                 warnings += w
         elif isinstance(raw, dict) and isinstance(raw.get("profiles"), list):
             for entry in parse_suggestions(raw, "import"):
@@ -553,7 +603,7 @@ class PresetService:
             raise ProfileError("Not a presets file: it has no \"presets\" or \"profiles\" list.")
         if not added:
             raise ProfileError("No presets in the file for the models installed here.")
-        self._save_many(user, added, models, tokens, "import")
+        self._save_many(user, added, models, tokens, "import", opens)
         message = f"Imported {len(added)} preset(s): {', '.join(p['name'] for p in added)}."
         if skipped:
             message += f" {skipped} left out (unknown model or not a preset)."
@@ -569,13 +619,23 @@ class PresetService:
         models, model_warnings = self._resolve_models(values.get("model"), stored.get(arch_name))
         return preset, models, values.get("tokens"), warnings + model_warnings
 
-    def _save_many(self, user: list, added: list, models: dict, tokens: dict, reason: str):
+    def _save_many(self, user: list, added: list, models: dict, tokens: dict, reason: str, opens: dict | None = None):
+        """Write presets made from a file. Each opens with the checkpoints its entry lists (or else its own), the ones
+        no other preset has."""
         self._write(USER, user + added, reason)
+        table = self._opens_table()
         for preset in added:
-            if models.get(preset["name"]):
-                self._set_models(preset["name"], models[preset["name"]])
-            if tokens.get(preset["name"]):
-                self.state.set_tokens(preset["name"], tokens[preset["name"]])
+            name = preset["name"]
+            if models.get(name):
+                self._set_models(name, models[name])
+            if tokens.get(name):
+                self.state.set_tokens(name, tokens[name])
+            own = (opens or {}).get(name)
+            if not own and (models.get(name) or {}).get("checkpoint"):
+                own = {"files": [self._ckpt_key(models[name]["checkpoint"])]}
+            if own:
+                self._add_free(table, name, own)
+        self.state.set_opens_table(table)
         self.native.save_options()
 
     # endregion
@@ -677,24 +737,170 @@ class PresetService:
 
     # endregion
 
+    # region checkpoints that open a preset
+    def _ckpt_key(self, checkpoint: str) -> str:
+        """A checkpoint as the lists store it: its path relative to the models folder (any dropdown spelling, with or
+        without the hash, gives the same key)."""
+        info = self.native.resolve_checkpoint(checkpoint)
+        return clean_key(info.name if info is not None else str(checkpoint).split(" [")[0])
+
+    def _opens_table(self) -> dict:
+        """{preset name: {"files", "folders"}}. On the first start of this version the list is made from what Forge
+        has saved: each preset of user.json opens with its checkpoint, unless another one of them has the same. Forge's
+        own presets start with none (Forge saves every checkpoint chosen on screen into them)."""
+        table = self.state.opens_table()
+        if table is not None:
+            return table
+        try:
+            user = self._read_user()
+        except ProfileError:
+            return {}  # try again once user.json can be read
+        models = self.native.preset_models()
+        claims: dict[str, list[str]] = {}
+        for preset in user:
+            name = str(preset.get("name", "")).strip()
+            checkpoint = (models.get(name) or {}).get("checkpoint")
+            if name and checkpoint:
+                claims.setdefault(self._ckpt_key(checkpoint), []).append(name)
+        table = {names[0]: {"files": [key]} for key, names in claims.items() if len(set(names)) == 1}
+        self.state.set_opens_table(table)
+        return table
+
+    @staticmethod
+    def _owner(key: str, table: dict, names) -> str | None:
+        """The preset of `names` that `key` opens: the one with the file in its list, else the one with the deepest
+        folder that holds it; None when there is none, or two with the same claim."""
+        files = [n for n, o in table.items() if n in names and key in o.get("files", [])]
+        if files:
+            return files[0] if len(files) == 1 else None
+        best, depth = [], -1
+        for name, o in table.items():
+            if name not in names:
+                continue
+            for folder in o.get("folders", []):
+                if not in_folder(key, folder):
+                    continue
+                d = folder.count("/")
+                if d > depth:
+                    best, depth = [name], d
+                elif d == depth and name not in best:
+                    best.append(name)
+        return best[0] if len(best) == 1 else None
+
+    def opens(self, checkpoint: str) -> str | None:
+        """The UI Preset that `checkpoint` opens, among the presets Forge lists now."""
+        if not checkpoint:
+            return None
+        return self._owner(self._ckpt_key(checkpoint), self._opens_table(), set(self.native.shown()))
+
+    @staticmethod
+    def _take(table: dict, name: str, part: str, keys: list[str]) -> list[tuple[str, str]]:
+        """Put `keys` into `name`'s list, out of every other preset's: a checkpoint or a folder opens one preset.
+        Returns the (key, preset it left) pairs."""
+        moved = []
+        for other, o in table.items():
+            if other == name:
+                continue
+            for key in keys:
+                if key in o.get(part, []):
+                    o[part].remove(key)
+                    moved.append((key, other))
+        mine = table.setdefault(name, {}).setdefault(part, [])
+        mine.extend(k for k in keys if k not in mine)
+        return moved
+
+    @staticmethod
+    def _moved_note(moved: list[tuple[str, str]], name: str) -> str:
+        return "".join(f" {key.rsplit('/', 1)[-1]} opened “{other}” before; now it opens “{name}”."
+                       for key, other in moved)
+
+    def _pin(self, name: str, checkpoint: str | None) -> str:
+        """`checkpoint` opens `name` from now on (Save as preset, Update, a suggestion). Returns a note for the
+        message when it leaves another preset."""
+        if not checkpoint:
+            return ""
+        table = self._opens_table()
+        moved = self._take(table, name, "files", [self._ckpt_key(checkpoint)])
+        self.state.set_opens_table(table)
+        return self._moved_note(moved, name)
+
+    @staticmethod
+    def _add_free(table: dict, name: str, opens: dict):
+        """Add `opens` to `name`'s lists, leaving out what another preset has already (an import takes nothing)."""
+        for part in OPENS_PARTS:
+            taken = {k for other, o in table.items() if other != name for k in o.get(part, [])}
+            keys = [k for k in opens.get(part, []) if k not in taken]
+            if keys:
+                mine = table.setdefault(name, {}).setdefault(part, [])
+                mine.extend(k for k in keys if k not in mine)
+
+    @staticmethod
+    def describe_opens(opens: dict) -> str:
+        files, folders = len(opens.get("files", [])), opens.get("folders", [])
+        parts = []
+        if files:
+            parts.append(f"{files} checkpoint{'s' if files != 1 else ''}")
+        if folders:
+            parts.append(f"the folder{'s' if len(folders) != 1 else ''} {', '.join(folders)}")
+        return " and ".join(parts) or "no checkpoint"
+
+    def opens_panel(self, current: str) -> dict:
+        """What the "Checkpoints that open this preset" panel lists: every checkpoint, by folder, with the preset each
+        one and each folder opens now."""
+        self.arch_of(current)
+        table = self._opens_table()
+        names = set(self.native.shown())
+        file_pins = {k: n for n, o in table.items() if n in names for k in o.get("files", [])}
+        folder_pins = {f: n for n, o in table.items() if n in names for f in o.get("folders", [])}
+        groups: dict[str, list] = {}
+        for key in sorted({clean_key(k) for k in self.native.checkpoint_names()}, key=str.casefold):
+            groups.setdefault(folder_of(key), []).append({
+                "key": key, "label": key.rsplit("/", 1)[-1], "pinned_by": file_pins.get(key),
+                "opens": self._owner(key, table, names)})
+        mine = table.get(current, {})
+        return {"preset": current, "files": mine.get("files", []), "folders": mine.get("folders", []),
+                "groups": [{"folder": f, "pinned_by": folder_pins.get(f), "checkpoints": items}
+                           for f, items in sorted(groups.items(), key=lambda kv: kv[0].casefold())]}
+
+    def set_opens(self, current: str, data: dict) -> dict:
+        """The panel's Save: the checkpoints and folders that open `current`. The ones another preset had move here;
+        the ones of `current` that the panel could not list (a file not found now) stay."""
+        self.arch_of(current)
+        wanted = clean_opens(data)
+        table = self._opens_table()
+        before = table.pop(current, {})
+        listed = {clean_key(k) for k in self.native.checkpoint_names()}
+        shown_folders = {folder_of(k) for k in listed}
+        files = wanted.get("files", []) + [k for k in before.get("files", []) if k not in listed]
+        folders = wanted.get("folders", []) + [f for f in before.get("folders", []) if f not in shown_folders]
+        moved = self._take(table, current, "files", list(dict.fromkeys(files)))
+        moved += self._take(table, current, "folders", list(dict.fromkeys(folders)))
+        self.state.set_opens_table(table)
+        opens = clean_opens(table.get(current))
+        return {"select": None, "choices": None, "warnings": [],
+                "message": f"“{current}” now opens with {self.describe_opens(opens)}." + self._moved_note(moved, current)}
+
+    # endregion
+
     # region preset switches
     def enter(self, name: str):
         self.entered[name] = dict(self.native.preset_models().get(name) or {})
 
     def follow_checkpoint(self, current: str, checkpoint: str) -> str | None:
-        """The preset to switch to when `checkpoint` is chosen in Forge's list on `current`: the one other preset that
-        has it saved, or None when none or several do. `current` gets its own checkpoint back when it is left (Forge
+        """The preset to switch to when `checkpoint` is chosen in Forge's list on `current`: the one other preset it
+        opens (⋯ > Checkpoints that open this preset), or None. The preset switched to gets the checkpoint chosen
+        (Forge's switch selects the one the preset has saved), and `current` gets its own back when it is left (Forge
         has just saved the choice into it)."""
         if not checkpoint or not current:
             return None
-        models = self.native.preset_models()
-        claims = [name for name in self.native.shown() if name != current
-                  and (models.get(name) or {}).get("checkpoint")
-                  and self.native.same_checkpoint(models[name]["checkpoint"], checkpoint)]
-        if len(claims) != 1:
+        target = self.opens(checkpoint)
+        if not target or target == current:
             return None
         self.pending = (current, self.entered[current].get("checkpoint")) if current in self.entered else None
-        return claims[0]
+        stored = self.native.preset_models().get(target) or {}
+        if stored.get("checkpoint") != checkpoint:
+            self._set_models(target, {**stored, "checkpoint": checkpoint})
+        return target
 
     def switch(self, previous: str | None, name: str, prompts: dict | None = None,
                save: bool = True) -> tuple[bool, dict | None]:
@@ -732,7 +938,7 @@ class PresetService:
             return None
         return name
 
-    def page_state(self, current: str, export: dict | None = None) -> str:
+    def page_state(self, current: str, export: dict | None = None, panel: dict | None = None) -> str:
         """JSON for the page script: the menu's entries for the preset on screen."""
         shown = self.native.shown()
         preset = shown.get(current)
@@ -754,6 +960,8 @@ class PresetService:
         history = [{"id": e["id"], "at": e["at"].replace("T", " ")[:16], "name": e["name"], "reason": e["reason"],
                     "summary": summary(e["preset"])} for e in self.history.entries(arch)[:HISTORY_SHOWN]]
         builtin = bool(preset) and arch in self.native.builtin_archs() and arch_name == current
+        opens = self._opens_table().get(current, {}) if preset else {}
         return json.dumps({"preset": current, "arch": arch, "arch_name": arch_name, "builtin": builtin,
-                           "tokens": self.state.tokens(current), "suggestions": suggestions, "history": history,
-                           "exportable": exportable, "migration": self.migration_count(), "export": export})
+                           "tokens": self.state.tokens(current), "opens": self.describe_opens(opens),
+                           "suggestions": suggestions, "history": history, "exportable": exportable,
+                           "migration": self.migration_count(), "export": export, "panel": panel})

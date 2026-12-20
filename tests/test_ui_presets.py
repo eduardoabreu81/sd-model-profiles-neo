@@ -92,7 +92,23 @@ def test_preset_change_moves_tokens_and_checkpoint_choice_switches(wired):
     assert out[1] == "Turbo" and out[2]["value"] == "a cat, <lora:x:1>"
     assert ui_presets.on_load("Turbo")[1] == "Turbo"
 
+    # what Forge saved by itself does not count; a checkpoint in the list of a preset does
     forge.opts.data["forge_preset_models"]["Moss-Image"] = {"checkpoint": "moss/moss_base.safetensors"}
+    assert ui_presets.on_checkpoint("moss/moss_base.safetensors", "Turbo") == gr.update()
+    svc.set_opens("Moss-Image", {"files": ["moss/moss_base.safetensors"]})
     assert ui_presets.on_checkpoint("moss/moss_base.safetensors", "Turbo")["value"] == "Moss-Image"
     forge.opts.data["model_profiles_link_checkpoint"] = False
     assert ui_presets.on_checkpoint("moss/moss_base.safetensors", "Turbo") == gr.update()
+
+
+def test_the_checkpoints_panel_comes_through_the_page_state(wired):
+    _, svc = wired
+    svc.enter("Moss-Image")
+    out = ui_presets.on_command(json.dumps({"op": "opens_panel"}), "Moss-Image", *_values(screen(), prompts()))
+    panel = json.loads(out[1])["panel"]
+    assert panel["preset"] == "Moss-Image" and [g["folder"] for g in panel["groups"]] == ["flux3", "moss", "sdxl"]
+
+    cmd = json.dumps({"op": "opens", "data": {"folders": ["moss"]}})
+    out = ui_presets.on_command(cmd, "Moss-Image", *_values(screen(), prompts()))
+    state = json.loads(out[1])
+    assert state["panel"] is None and state["opens"] == "the folder moss"

@@ -136,6 +136,12 @@ def resolve_checkpoint(name: str):
     return sd_models.get_closet_checkpoint_match(name)
 
 
+def checkpoint_names() -> list[str]:
+    """Every checkpoint Forge lists, as a path relative to the models folder (CheckpointInfo.name)."""
+    from modules import sd_models
+    return [info.name for info in sd_models.checkpoints_list.values()]
+
+
 def checkpoint_title(info) -> str:
     """The checkpoint as Forge's dropdown lists it (sd_models.checkpoint_tiles): the short title or the file name,
     never the title with the hash, which is not among the choices."""

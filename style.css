@@ -171,3 +171,96 @@
     font-size: 0.85em;
     line-height: 1.4;
 }
+
+/* ⋯ > Checkpoints that open this preset: checkpoints grouped by folder (Forge Neo with the preset registry) */
+.model-profiles-opens {
+    width: min(480px, calc(100vw - 16px));
+}
+
+.model-profiles-opens input[type=search] {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 7px 9px;
+    border: 1px solid var(--border-color-primary);
+    border-radius: var(--radius-sm, 4px);
+    background: var(--input-background-fill, var(--background-fill-secondary));
+    color: var(--body-text-color);
+    font: inherit;
+}
+
+.model-profiles-opens .mp-opens-list {
+    max-height: 46vh;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: grid;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border-color-primary);
+    border-radius: var(--radius-sm, 4px);
+}
+
+.model-profiles-opens .mp-opens-folder {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 600;
+}
+
+.model-profiles-opens .mp-opens-folder label,
+.model-profiles-opens .mp-opens-file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 4px 6px;
+    border-radius: var(--radius-sm, 4px);
+    cursor: pointer;
+}
+
+.model-profiles-opens .mp-opens-folder label:hover,
+.model-profiles-opens .mp-opens-file:hover {
+    background: var(--background-fill-secondary);
+}
+
+.model-profiles-opens .mp-opens-file {
+    margin-left: 26px;
+    font-weight: normal;
+}
+
+.model-profiles-opens .mp-opens-folder label span,
+.model-profiles-opens .mp-opens-file span {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.model-profiles-opens .mp-opens-file:has(input:disabled) {
+    cursor: default;
+}
+
+.model-profiles-opens small {
+    margin-left: auto;
+    padding-left: 8px;
+    flex-shrink: 0;
+    max-width: 50%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--body-text-color-subdued);
+    font-size: 0.82em;
+    font-weight: normal;
+}
+
+.model-profiles-menu .mp-opens-toggle {
+    display: inline-block;
+    width: 22px;
+    padding: 2px 0;
+    text-align: center;
+    color: var(--body-text-color-subdued);
+}
+
+.model-profiles-opens [hidden] {
+    display: none !important;
+}

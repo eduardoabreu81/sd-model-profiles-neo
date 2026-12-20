@@ -152,7 +152,7 @@ def on_preset(preset, previous, *prompt_values):
 
 
 def on_checkpoint(checkpoint, preset):
-    """Choosing a checkpoint in Forge's list switches to the one other preset that has it saved."""
+    """Choosing a checkpoint in Forge's list switches to the preset it opens (⋯ > Checkpoints that open this preset)."""
     svc = state.service
     target = None
     if _opt("model_profiles_link_checkpoint"):
@@ -162,7 +162,7 @@ def on_checkpoint(checkpoint, preset):
             logger.exception("Model Profiles: could not look for the preset of %s", checkpoint)
     if not target:
         return gr.update()
-    logger.info("Model Profiles: %s is saved in the preset \"%s\"; switching to it", checkpoint, target)
+    logger.info("Model Profiles: %s opens the preset \"%s\"; switching to it", checkpoint, target)
     return gr.update(value=target)
 
 
@@ -173,7 +173,7 @@ def on_command(raw, preset, *values):
     n_model, n_settings = len(MODEL_SLOTS), len(SETTING_SLOTS)
     screen = _screen(values[:n_model + n_settings])
     prompts = _prompts_in(values[n_model + n_settings:])
-    result, export = {}, None
+    result, export, panel = {}, None, None
     try:
         cmd = json.loads(raw or "{}")
         op, data = cmd.get("op"), cmd.get("data") or {}
@@ -183,6 +183,10 @@ def on_command(raw, preset, *values):
             result = svc.update(preset, screen)
         elif op == "tokens":
             result = svc.set_tokens(preset, data, prompts)
+        elif op == "opens_panel":
+            panel = svc.opens_panel(preset)
+        elif op == "opens":
+            result = svc.set_opens(preset, data)
         elif op == "suggestion":
             result = svc.add_suggestion(preset, str(data.get("id")), screen)
         elif op == "export":
@@ -205,7 +209,7 @@ def on_command(raw, preset, *values):
         gr.Warning(html.escape(w))
     if result.get("message"):
         gr.Info(html.escape(result["message"]))
-    return ([_preset_update(result), svc.page_state(preset, export=export)]
+    return ([_preset_update(result), svc.page_state(preset, export=export, panel=panel)]
             + _settings_updates(result.get("settings")) + _prompt_updates(prompts, result.get("prompts")))
 
 

@@ -53,7 +53,7 @@ def on_ui_settings():
         # Settings > System, next to Forge's Preset Editor (the "presets" category is gone with the registry)
         options = options_section(("model_profiles", "Model Profiles", "system"), {
             "model_profiles_link_checkpoint": OptionInfo(
-                True, "Choosing a checkpoint in the list switches to the UI Preset that has it saved"),
+                True, "Choosing a checkpoint in the list switches to the UI Preset it opens (⋯ > Checkpoints that open this preset)"),
             "model_profiles_infotext": OptionInfo(
                 True, "Write the UI Preset to the generation parameters (\"Preset: ...\")"),
         })

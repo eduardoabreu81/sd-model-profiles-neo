@@ -52,7 +52,11 @@ Full version history: [Changelog](https://github.com/eduardoabreu81/sd-model-pro
   - the image size, batch size and the Hires. sampler stay the preset's
   - the preset you started from keeps the models it had when you selected it (Forge saves every checkpoint you choose into the preset on screen)
 - **⋯ > Update "preset" from the screen** - writes the screen into the preset on screen, where the Preset Editor would (`overrides.json` for Forge's own presets, `user.json` for the others); the previous version goes to History
-- **Checkpoint follows preset** - choosing a checkpoint in Forge's list switches to the preset that has it saved, when exactly one other preset does (choose *moss_turbo* on *Moss-Image* and you are on *Moss-Image Turbo*); the preset you left keeps its own checkpoint
+- **Checkpoint follows preset** - each preset has a list of the checkpoints that open it: choosing one of them in Forge's list switches to that preset, with the checkpoint you chose (choose *moss_turbo* on *Moss-Image* and you are on *Moss-Image Turbo*); the preset you left keeps its own checkpoint. Any other checkpoint stays in the preset on screen, so you can try anything without being sent elsewhere
+  - **💾 Save as preset** and **Update** add the checkpoint in use to the list; **⋯ > Checkpoints that open this preset** shows every checkpoint by folder, to add or remove them
+  - **a whole folder** can open a preset (*MOSS Image*), the checkpoints you put in it later included; a checkpoint listed on its own wins over a folder, and a deeper folder over the one around it
+  - a checkpoint or a folder opens one preset: checking one that opens another preset moves it
+  - only your choices count, never what Forge saves by itself when you pick a checkpoint, so a checkpoint you tried once on Forge's own preset does not pull you back to it
 - **Prompt tokens / LoRA per preset** - a preset can add words to the prompt and the negative prompt, such as the LoRA a *Turbo* needs; switching to another preset removes exactly what it added, and a tag you edited (another weight) is left alone
 - **Suggestions** - the `model_profiles.json` files model extensions ship are listed in **⋯** for their model, each with **Add**: it becomes a preset named after the model's preset and the suggestion (*Moss-Image Turbo 8 steps*), with the models on screen and the suggestion's prompt tokens
 - **History** - before the extension writes over a preset, the previous version is recorded; restore any of the last entries from **⋯ > History**
@@ -93,11 +97,12 @@ Full version history: [Changelog](https://github.com/eduardoabreu81/sd-model-pro
 1. Pick a **UI Preset** as usual (*Moss-Image*)
 2. Set the checkpoint, sampler, steps and the rest the way you want the variant
 3. Click **💾** next to the UI Preset dropdown, name it (*Moss-Image Turbo*) and **Save**: the UI Preset list now has it and it is selected
-4. Switch between *Moss-Image* and *Moss-Image Turbo* with Forge's UI Preset dropdown - or just choose the turbo checkpoint in Forge's list
-5. If the Turbo needs a LoRA, select it and use **⋯ > Prompt tokens / LoRA** (`<lora:name:1>`)
-6. Changed your mind about the steps? Set them and use **⋯ > Update "Moss-Image Turbo" from the screen**
+4. Switch between *Moss-Image* and *Moss-Image Turbo* with Forge's UI Preset dropdown - or just choose the turbo checkpoint in Forge's list (it was saved with the preset, so it opens it)
+5. Want every checkpoint of a folder to open one of your presets? Select the preset and use **⋯ > Checkpoints that open this preset**, check the folder (*MOSS Image*) and **Save**
+6. If the Turbo needs a LoRA, select it and use **⋯ > Prompt tokens / LoRA** (`<lora:name:1>`)
+7. Changed your mind about the steps? Set them and use **⋯ > Update "Moss-Image Turbo" from the screen**
 
-The presets are Forge's own: rename or delete them in **Settings > System > Preset Editor** (its list has a 🔄 button to pick up new ones; the UI Preset dropdown needs a Reload UI after the Preset Editor's changes). The extension keeps the prompt tokens in `model_profiles_presets.json` and the history in `model_profiles_presets_history.json`, in Forge's data folder (next to `styles.csv`); prompt tokens follow a preset by name, so renaming it in the Preset Editor leaves them behind.
+The presets are Forge's own: rename or delete them in **Settings > System > Preset Editor** (its list has a 🔄 button to pick up new ones; the UI Preset dropdown needs a Reload UI after the Preset Editor's changes). The extension keeps the prompt tokens and the checkpoints that open each preset in `model_profiles_presets.json` and the history in `model_profiles_presets_history.json`, in Forge's data folder (next to `styles.csv`); prompt tokens and checkpoints follow a preset by name, so renaming it in the Preset Editor leaves them behind. When you update from an earlier version, each of your presets starts out opened by the checkpoint it has saved (unless two of them have the same one); Forge's own presets start with none.
 
 ### On earlier Forge Neo
 
@@ -118,7 +123,7 @@ On Forge Neo with the new presets: **Settings > System > Model Profiles** (next 
 
 | Option | Default |
 | --- | --- |
-| Choosing a checkpoint in the list switches to the UI Preset that has it saved | on |
+| Choosing a checkpoint in the list switches to the UI Preset it opens (⋯ > Checkpoints that open this preset) | on |
 | Write the UI Preset to the generation parameters ("Preset: ...") | on |
 
 On earlier Forge Neo: **Settings > presets > Model Profiles**

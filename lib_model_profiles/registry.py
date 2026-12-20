@@ -20,6 +20,7 @@ import os
 
 from .forge import (  # noqa: F401 (the same helpers on both Forge versions)
     backup_config,
+    checkpoint_names,
     checkpoint_title,
     dtype_options,
     extension_dirs,

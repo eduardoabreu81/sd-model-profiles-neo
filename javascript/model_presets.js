@@ -1,5 +1,5 @@
-// Model Profiles for Forge Neo, on a Forge Neo with the preset registry: the 💾 save panel, the ⋯ menu, export /
-// import and the offer to convert the old profiles. The server keeps everything; this script reads the state it
+// Model Profiles for Forge Neo, on a Forge Neo with the preset registry: the 💾 save panel, the ⋯ menu, the
+// checkpoints that open a preset, export / import and the offer to convert the old profiles. The server keeps everything; this script reads the state it
 // publishes in #model_presets_state and sends commands through #model_presets_cmd and a hidden button. On an older
 // Forge Neo these elements do not exist and nothing here runs (javascript/model_profiles.js does the work there).
 
@@ -40,9 +40,14 @@
         setTimeout(() => button.click(), 0); // let Gradio take the new value first
     }
 
-    // after a command: hand an export over as a file
+    // after a command: open the checkpoints panel, or hand an export over as a file
     window.modelPresetsAfterCommand = () => {
         const state = readState();
+        if (state.panel) {
+            const more = byId(ID.more);
+            if (more) opensPanel(more, state.panel);
+            return;
+        }
         if (!state.export) return;
         const blob = new Blob([JSON.stringify(state.export, null, 2) + "\n"], { type: "application/json" });
         const a = document.createElement("a");
@@ -139,7 +144,8 @@
             name: `${state.preset} 2`,
             text:
                 "Sampler, schedule, steps, CFG, Shift and Hires. fix of txt2img and img2img, with the checkpoint, " +
-                "VAE / Text Encoder and Low Bits in use. The image size stays the preset's. " +
+                "VAE / Text Encoder and Low Bits in use; choosing that checkpoint later opens the new preset. " +
+                "The image size stays the preset's. " +
                 `“${state.preset}” keeps the models it had when you selected it.`,
             buttons: [
                 { label: "Save", primary: true, run: (name) => send("save_new", { name }) },
@@ -160,6 +166,163 @@
                 { label: "No, thanks", run: () => send("decline") },
             ],
         });
+    }
+
+    // the checkpoints and whole folders that open the preset on screen, grouped by folder
+    function opensPanel(anchor, data) {
+        closeMenu();
+        const current = data.preset;
+        const files = new Set(data.files || []);
+        const folders = new Set(data.folders || []);
+        const groups = data.groups || [];
+        const total = groups.reduce((n, g) => n + g.checkpoints.length, 0);
+        const inFolder = (folder, dir) => !!folder && (dir === folder || dir.startsWith(folder + "/"));
+        const folderOf = (key) => (key.includes("/") ? key.slice(0, key.lastIndexOf("/")) : "");
+        const coveredBy = (key) => [...folders].some((f) => inFolder(f, folderOf(key)));
+
+        menu = element("form", "model-profiles-menu model-profiles-panel model-profiles-opens");
+        menu.appendChild(element("div", "heading", `Checkpoints that open “${current}”`));
+        menu.appendChild(
+            element(
+                "p",
+                "note",
+                "Choosing one of these in Forge's checkpoint list switches to this preset. A whole folder takes in " +
+                    "the checkpoints you add to it later. A checkpoint opens one preset: checking one that opens " +
+                    "another preset moves it here.",
+            ),
+        );
+        const filter = element("input");
+        filter.type = "search";
+        filter.placeholder = "Filter checkpoints";
+        filter.setAttribute("aria-label", "Filter checkpoints");
+        menu.appendChild(filter);
+        const list = element("div", "mp-opens-list");
+        menu.appendChild(list);
+
+        const rows = []; // {key, box, note, item, row}
+        const folderRows = []; // {folder, box, body, toggle, group, rows}
+
+        function checkbox(checked) {
+            const box = element("input");
+            box.type = "checkbox";
+            box.checked = checked;
+            return box;
+        }
+
+        function refresh() {
+            for (const r of rows) {
+                const mine = r.item.pinned_by === current || !r.item.pinned_by;
+                const covered = mine && coveredBy(r.key);
+                r.box.disabled = covered;
+                r.box.checked = covered || files.has(r.key);
+                let text = "";
+                if (r.item.pinned_by && r.item.pinned_by !== current) {
+                    text = files.has(r.key) ? `moves here from “${r.item.pinned_by}”` : `opens “${r.item.pinned_by}”`;
+                } else if (covered) {
+                    text = "in a folder of this preset";
+                } else if (!files.has(r.key) && r.item.opens && r.item.opens !== current) {
+                    text = `opens “${r.item.opens}”`;
+                }
+                r.note.textContent = text;
+            }
+            for (const f of folderRows) {
+                const other = f.group.pinned_by && f.group.pinned_by !== current ? f.group.pinned_by : null;
+                f.note.textContent = other ? (folders.has(f.folder) ? `moves here from “${other}”` : `opens “${other}”`) : "";
+            }
+        }
+
+        function setOpen(f, open) {
+            f.body.hidden = !open;
+            f.toggle.textContent = open ? "▾" : "▸";
+            f.toggle.setAttribute("aria-expanded", String(open));
+        }
+
+        for (const group of groups) {
+            const wrap = element("div", "mp-opens-group");
+            const head = element("div", "mp-opens-folder");
+            const toggle = element("button", "mp-opens-toggle");
+            toggle.type = "button";
+            head.appendChild(toggle);
+            const label = element("label");
+            let box = null;
+            if (group.folder) {
+                box = checkbox(folders.has(group.folder));
+                label.appendChild(box);
+            }
+            label.appendChild(element("span", "", `${group.folder || "(models folder)"} · ${group.checkpoints.length}`));
+            head.appendChild(label);
+            const folderNote = element("small");
+            head.appendChild(folderNote);
+            wrap.appendChild(head);
+            const body = element("div", "mp-opens-files");
+            const groupRows = [];
+            for (const item of group.checkpoints) {
+                const row = element("label", "mp-opens-file");
+                const fileBox = checkbox(false);
+                row.appendChild(fileBox);
+                row.appendChild(element("span", "", item.label));
+                const note = element("small");
+                row.appendChild(note);
+                body.appendChild(row);
+                const r = { key: item.key, box: fileBox, note, item, row };
+                fileBox.addEventListener("change", () => {
+                    if (fileBox.checked) files.add(item.key);
+                    else files.delete(item.key);
+                    refresh();
+                });
+                rows.push(r);
+                groupRows.push(r);
+            }
+            wrap.appendChild(body);
+            list.appendChild(wrap);
+            const f = { folder: group.folder, box, body, toggle, group, rows: groupRows, note: folderNote, wrap };
+            folderRows.push(f);
+            if (box) {
+                box.addEventListener("change", () => {
+                    if (box.checked) folders.add(group.folder);
+                    else folders.delete(group.folder);
+                    refresh();
+                });
+            }
+            toggle.addEventListener("click", () => setOpen(f, body.hidden));
+            const mine = group.checkpoints.some((c) => files.has(c.key)) || coveredBy(`${group.folder}/x`);
+            setOpen(f, total <= 30 || mine || folders.has(group.folder));
+        }
+        if (!groups.length) list.appendChild(element("p", "note", "Forge lists no checkpoints."));
+
+        filter.addEventListener("input", () => {
+            const words = filter.value.trim().toLowerCase();
+            for (const f of folderRows) {
+                let shown = 0;
+                for (const r of f.rows) {
+                    const hit = !words || r.key.toLowerCase().includes(words);
+                    r.row.hidden = !hit;
+                    if (hit) shown++;
+                }
+                f.wrap.hidden = !shown;
+                if (words && shown) setOpen(f, true);
+            }
+        });
+        filter.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") e.preventDefault(); // Enter filters, it does not save
+        });
+
+        const actions = element("div", "actions");
+        const save = element("button", "primary", "Save");
+        save.type = "submit";
+        const cancel = element("button", "", "Cancel");
+        cancel.type = "button";
+        cancel.addEventListener("click", closeMenu);
+        actions.append(save, cancel);
+        menu.appendChild(actions);
+        menu.addEventListener("submit", (e) => {
+            e.preventDefault();
+            closeMenu();
+            send("opens", { files: [...files], folders: [...folders] });
+        });
+        refresh();
+        place(anchor, true);
+        filter.focus();
     }
 
     function editTokens(state) {
@@ -246,6 +409,7 @@
             },
             { separator: true },
             { label: "Prompt tokens / LoRA…", detail: count ? `${count} set` : "none", run: () => editTokens(state) },
+            { label: "Checkpoints that open this preset…", detail: state.opens || "no checkpoint", run: () => send("opens_panel") },
         ];
         const suggestions = state.suggestions || [];
         if (suggestions.length) {

@@ -270,10 +270,11 @@ def test_tokens_survive_a_restart(svc, tmp_path):
 # region checkpoint follows preset
 
 
-def test_choosing_a_checkpoint_switches_to_the_preset_that_has_it(svc, forge):
+def test_choosing_a_checkpoint_switches_to_the_preset_it_opens(svc, forge):
     forge.opts.data["forge_preset_models"] = {"Moss-Image": {"checkpoint": "moss/moss_base.safetensors"}}
     svc.enter("Moss-Image")
-    svc.save_new("Moss-Image", "MOSS-Image Turbo", screen())
+    result = svc.save_new("Moss-Image", "MOSS-Image Turbo", screen())  # the checkpoint in use opens it from now on
+    assert result["message"] == "Saved \"MOSS-Image Turbo\" as a new Moss-Image preset."
     svc.enter("Moss-Image")
 
     # Forge saves the choice into the preset on screen before the extension looks
@@ -284,21 +285,89 @@ def test_choosing_a_checkpoint_switches_to_the_preset_that_has_it(svc, forge):
     assert changed is True
     assert forge.opts.data["forge_preset_models"]["Moss-Image"]["checkpoint"] == "moss/moss_base.safetensors"
 
-    # back on Turbo, the base checkpoint belongs to Moss-Image again
+    # Forge's own preset has the base checkpoint saved, but it is in no list: choosing it stays on Turbo
     forge.opts.data["forge_preset_models"]["MOSS-Image Turbo"]["checkpoint"] = "moss/moss_base.safetensors"
-    assert svc.follow_checkpoint("MOSS-Image Turbo", "moss/moss_base.safetensors") == "Moss-Image"
+    assert svc.follow_checkpoint("MOSS-Image Turbo", "moss/moss_base.safetensors") is None
 
 
-def test_no_switch_when_none_or_several_presets_have_it(svc, forge):
-    forge.opts.data["forge_preset_models"] = {"Moss-Image": {"checkpoint": "moss/moss_base.safetensors"},
-                                              "Moss copy": {"checkpoint": "moss/moss_turbo.safetensors"},
-                                              "Gone": {"checkpoint": "sdxl/pony.safetensors"}}
-    assert svc.follow_checkpoint("SDXL", "moss/moss_base.safetensors") == "Moss-Image"
-    assert svc.follow_checkpoint("Moss-Image", "moss/moss_base.safetensors") is None  # it is the one on screen
-    assert svc.follow_checkpoint("SDXL", "sdxl/pony.safetensors") is None  # "Gone" is not a preset any more
+def test_forges_own_saves_never_switch(svc, forge):
+    """The bug this replaced: a checkpoint tried once on Forge's preset made that preset take over the checkpoint."""
+    svc.save_new("Moss-Image", "No Lora", screen(checkpoint="moss/moss_base.safetensors"))
+    forge.opts.data["forge_preset_models"]["Moss-Image"] = {"checkpoint": "moss/moss_turbo.safetensors"}
+    assert svc.follow_checkpoint("No Lora", "moss/moss_turbo.safetensors") is None
+    assert svc.follow_checkpoint("Moss-Image", "moss/moss_base.safetensors") == "No Lora"
+
+
+def test_a_whole_folder_opens_a_preset_and_a_file_wins_over_it(svc, forge):
+    svc.save_new("Moss-Image", "No Lora", screen(checkpoint="moss/moss_base.safetensors"))
+    svc.save_new("Moss-Image", "Turbo", screen(checkpoint="moss/moss_turbo.safetensors"))
+    svc.set_opens("No Lora", {"folders": ["moss"]})
+    assert svc.opens("moss/moss_base.safetensors") == "No Lora"
+    assert svc.opens("moss/moss_turbo.safetensors") == "Turbo"  # its own line beats the folder
+    assert svc.opens("sdxl/pony.safetensors") is None
+
+    # the preset switched to gets the checkpoint chosen: Forge selects the one the preset has saved
+    forge.opts.data["forge_preset_models"]["No Lora"]["checkpoint"] = "moss/moss_turbo.safetensors"
+    assert svc.follow_checkpoint("Turbo", "moss/moss_base.safetensors") == "No Lora"
+    assert forge.opts.data["forge_preset_models"]["No Lora"]["checkpoint"] == "moss/moss_base.safetensors"
+    assert svc.follow_checkpoint("Moss-Image", "moss/moss_turbo.safetensors") == "Turbo"
+
+
+def test_a_checkpoint_opens_one_preset(svc, forge):
     svc.save_new("Moss-Image", "Turbo A", screen())
-    svc.save_new("Moss-Image", "Turbo B", screen())
-    assert svc.follow_checkpoint("Moss-Image", "moss/moss_turbo.safetensors") is None
+    result = svc.save_new("Moss-Image", "Turbo B", screen())
+    assert "moss_turbo.safetensors opened “Turbo A” before; now it opens “Turbo B”." in result["message"]
+    assert svc.opens("moss/moss_turbo.safetensors") == "Turbo B"
+    result = svc.set_opens("Turbo A", {"files": ["moss/moss_turbo.safetensors"], "folders": ["moss"]})
+    assert result["message"].startswith("“Turbo A” now opens with 1 checkpoint and the folder moss.")
+    assert svc.opens("moss/moss_turbo.safetensors") == "Turbo A"
+    assert svc.opens("moss/moss_base.safetensors") == "Turbo A"
+    assert svc.follow_checkpoint("Turbo A", "moss/moss_base.safetensors") is None  # it is the one on screen
+
+
+def test_update_adds_the_checkpoint_in_use(svc, forge):
+    svc.save_new("Moss-Image", "Turbo", screen(checkpoint="moss/moss_turbo.safetensors"))
+    svc.update("Turbo", screen(checkpoint="moss/moss_base.safetensors"))
+    assert svc.opens("moss/moss_base.safetensors") == "Turbo"
+    assert svc.opens("moss/moss_turbo.safetensors") == "Turbo"
+    svc.update("Moss-Image", screen(checkpoint="moss/moss_base.safetensors"))  # Forge's own preset, updated on purpose
+    assert svc.opens("moss/moss_base.safetensors") == "Moss-Image"
+
+
+def test_the_panel_saves_what_it_could_not_list(svc, forge):
+    svc.state.set_opens_table({"Moss-Image": {"files": ["moss/old_gone.safetensors", "moss/moss_base.safetensors"],
+                                              "folders": ["offline drive"]}})
+    panel = svc.opens_panel("Moss-Image")
+    moss = next(g for g in panel["groups"] if g["folder"] == "moss")
+    assert [c["label"] for c in moss["checkpoints"]] == ["moss_base.safetensors", "moss_turbo.safetensors"]
+    assert moss["checkpoints"][0]["pinned_by"] == "Moss-Image" and moss["checkpoints"][1]["opens"] is None
+    svc.set_opens("Moss-Image", {"files": []})
+    assert svc.state.opens_table() == {"Moss-Image": {"files": ["moss/old_gone.safetensors"],
+                                                      "folders": ["offline drive"]}}
+
+
+def test_deeper_folders_and_gone_presets(svc, forge):
+    svc.save_new("Moss-Image", "Mine", screen())
+    svc.state.set_opens_table({"Mine": {"folders": ["moss"]}, "Gone": {"files": ["moss/moss_base.safetensors"]},
+                               "Moss-Image": {"folders": ["moss/sub"]}})
+    assert svc.opens("moss/moss_base.safetensors") == "Mine"  # "Gone" is not a preset any more
+    assert svc.opens("moss\\sub\\x.safetensors") == "Moss-Image"  # the deepest folder wins
+
+
+def test_the_list_starts_from_the_users_presets(tmp_path, monkeypatch):
+    user = [editor_dict(registry_forge.FLUX3, name) for name in ("Mine", "Twin A", "Twin B", "Bare")]
+    models = {"Mine": {"checkpoint": "flux3/flux3_klein.safetensors [0123abcd]"},
+              "Twin A": {"checkpoint": "sdxl/pony.safetensors"}, "Twin B": {"checkpoint": "sdxl/pony.safetensors"},
+              "Moss-Image": {"checkpoint": "moss/moss_turbo.safetensors"}}
+    forge = registry_forge.build(tmp_path, monkeypatch, user=user, models=models)
+    svc = service(forge, tmp_path)
+    assert svc.opens("flux3/flux3_klein.safetensors") == "Mine"
+    assert svc.opens("sdxl/pony.safetensors") is None  # two of them have it
+    assert svc.opens("moss/moss_turbo.safetensors") is None  # Forge's own preset starts with none
+    assert read(tmp_path / "state.json")["checkpoints"] == {"Mine": {"files": ["flux3/flux3_klein.safetensors"]}}
+    # once made, the list is the user's: a later save of Forge's is not picked up again
+    forge.opts.data["forge_preset_models"]["Bare"] = {"checkpoint": "moss/moss_base.safetensors"}
+    assert service(forge, tmp_path).opens("moss/moss_base.safetensors") is None
 
 
 # endregion
@@ -359,9 +428,11 @@ def test_a_suggestion_with_a_missing_sampler_warns(tmp_path, monkeypatch):
 def test_export_then_import(svc, forge, tmp_path, monkeypatch):
     svc.save_new("Moss-Image", "Turbo", screen())
     svc.set_tokens("Turbo", {"prompt": "<lora:a:1>"}, None)
+    svc.set_opens("Turbo", {"folders": ["moss"]})
     exported = svc.export("Moss-Image")
     entry = exported["presets"][0]
     assert entry["preset"]["name"] == "Turbo" and entry["tokens"] == {"prompt": ["<lora:a:1>"]}
+    assert entry["opens"] == {"folders": ["moss"]}
     assert entry["models"]["modules"] == ["moss_vae.safetensors", "moss_te.safetensors"]
     with pytest.raises(ProfileError):
         svc.export("SDXL")
@@ -374,9 +445,11 @@ def test_export_then_import(svc, forge, tmp_path, monkeypatch):
     assert other.opts.data["forge_preset_models"]["Turbo"]["modules"] == [
         "/models/VAE/moss_vae.safetensors", "/models/text_encoder/moss_te.safetensors"]
     assert svc2.state.tokens("Turbo") == {"prompt": ["<lora:a:1>"]}
-    # importing again does not overwrite: the name gets a number
+    assert svc2.opens("moss/moss_base.safetensors") == "Turbo"
+    # importing again does not overwrite: the name gets a number, and it takes no checkpoint from "Turbo"
     svc2.import_presets(json.dumps(exported))
     assert "Turbo 2" in other.main_entry.ALL_PRESETS
+    assert svc2.opens("moss/moss_base.safetensors") == "Turbo" and "Turbo 2" not in svc2.state.opens_table()
 
 
 def test_import_a_suggestion_file_and_reject_junk(svc, forge):
